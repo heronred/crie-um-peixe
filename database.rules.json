@@ -1,0 +1,13 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        "pet": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.hasChildren(['name', 'stage', 'hunger', 'cleanliness', 'fun', 'energy', 'health', 'isSleeping', 'isDead', 'generation', 'bornAt', 'lastUpdated']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 24 && newData.child('hunger').isNumber() && newData.child('hunger').val() >= 0 && newData.child('hunger').val() <= 100 && newData.child('cleanliness').isNumber() && newData.child('cleanliness').val() >= 0 && newData.child('cleanliness').val() <= 100 && newData.child('fun').isNumber() && newData.child('fun').val() >= 0 && newData.child('fun').val() <= 100 && newData.child('energy').isNumber() && newData.child('energy').val() >= 0 && newData.child('energy').val() <= 100 && newData.child('health').isNumber() && newData.child('health').val() >= 0 && newData.child('health').val() <= 100"
+        }
+      }
+    }
+  }
+}

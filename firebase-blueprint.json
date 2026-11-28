@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile metadata for the PetBabilho owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Owner display name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "isAnonymous": {
+          "type": "boolean",
+          "description": "Whether the user signed in anonymously."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "isAnonymous", "createdAt", "updatedAt"]
+    },
+    "PetBabilhoState": {
+      "title": "PetBabilhoState",
+      "description": "Persistent virtual catfish state for PetBabilho.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Pet catfish name.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["filhote", "jovem", "adulto"],
+          "description": "Evolutionary life stage."
+        },
+        "hunger": {
+          "type": "number",
+          "description": "Hunger stat from 0 to 100."
+        },
+        "cleanliness": {
+          "type": "number",
+          "description": "Water cleanliness stat from 0 to 100."
+        },
+        "fun": {
+          "type": "number",
+          "description": "Fun/affection stat from 0 to 100."
+        },
+        "energy": {
+          "type": "number",
+          "description": "Energy stat from 0 to 100."
+        },
+        "health": {
+          "type": "number",
+          "description": "Health stat from 0 to 100."
+        },
+        "isSleeping": {
+          "type": "boolean",
+          "description": "Whether the aquarium light is off and the catfish is sleeping."
+        },
+        "isDead": {
+          "type": "boolean",
+          "description": "Whether the catfish has passed away."
+        },
+        "generation": {
+          "type": "number",
+          "description": "Generation counter starting at 1."
+        },
+        "bornAt": {
+          "type": "number",
+          "description": "Epoch timestamp in ms when the current catfish was adopted."
+        },
+        "lastUpdated": {
+          "type": "number",
+          "description": "Epoch timestamp in ms of the latest saved state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "stage",
+        "hunger",
+        "cleanliness",
+        "fun",
+        "energy",
+        "health",
+        "isSleeping",
+        "isDead",
+        "generation",
+        "bornAt",
+        "lastUpdated",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner profile document restricted to the authenticated user."
+    },
+    "/users/{userId}/pet/{petDocId}": {
+      "schema": { "$ref": "#/entities/PetBabilhoState" },
+      "description": "PetBabilho catfish state stored under the owner's user document."
+    }
+  }
+}

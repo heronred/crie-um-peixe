@@ -1,0 +1,161 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body {
+    height: 100%;
+    font-family: var(--font-sans);
+    background-color: #071117;
+    color: #E8F1F4;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes bubbleRise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.75);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.78;
+  }
+  85% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 10px), -280px, 0) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes rippleExpand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes floatUpFade {
+  0% {
+    transform: translate3d(-50%, 0, 0) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    transform: translate3d(-50%, -14px, 0) scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-50%, -58px, 0) scale(0.95);
+    opacity: 0;
+  }
+}
+
+@keyframes plantSway {
+  0%, 100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes tailWag {
+  0%, 100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes barbelSway {
+  0%, 100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes cleanSweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(120%, 0, 0);
+    opacity: 0;
+  }
+}
+
+.animate-bubble {
+  animation: bubbleRise var(--dur, 4.5s) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-ripple {
+  animation: rippleExpand 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-float-up {
+  animation: floatUpFade 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-plant {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: plantSway var(--sway-dur, 4.2s) ease-in-out infinite;
+}
+
+.animate-tail {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: tailWag var(--wag-speed, 0.85s) ease-in-out infinite;
+}
+
+.animate-barbel {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: barbelSway 1.7s ease-in-out infinite;
+}
+
+.animate-clean-sweep {
+  animation: cleanSweep 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-bubble,
+  .animate-ripple,
+  .animate-float-up,
+  .animate-plant,
+  .animate-tail,
+  .animate-barbel,
+  .animate-clean-sweep {
+    animation: none !important;
+  }
+}

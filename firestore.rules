@@ -1,0 +1,138 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isStat(val) {
+      return (val is int || val is float) && val >= 0 && val <= 100;
+    }
+
+    function isValidStage(stage) {
+      return stage in ['filhote', 'jovem', 'adulto'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'isAnonymous', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['uid', 'displayName', 'isAnonymous', 'createdAt', 'updatedAt']) &&
+             data.uid is string && data.uid == request.auth.uid && data.uid == userId &&
+             isValidId(data.uid) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.isAnonymous is bool &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidPetBabilho(data, userId) {
+      return data.keys().hasAll([
+               'ownerId', 'name', 'stage', 'hunger', 'cleanliness', 'fun',
+               'energy', 'health', 'isSleeping', 'isDead', 'generation',
+               'bornAt', 'lastUpdated', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerId', 'name', 'stage', 'hunger', 'cleanliness', 'fun',
+               'energy', 'health', 'isSleeping', 'isDead', 'generation',
+               'bornAt', 'lastUpdated', 'createdAt', 'updatedAt'
+             ]) &&
+             data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId &&
+             isValidId(data.ownerId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 24 &&
+             data.stage is string && isValidStage(data.stage) &&
+             isStat(data.hunger) &&
+             isStat(data.cleanliness) &&
+             isStat(data.fun) &&
+             isStat(data.energy) &&
+             isStat(data.health) &&
+             data.isSleeping is bool &&
+             data.isDead is bool &&
+             (data.generation is int || data.generation is float) && data.generation >= 1 && data.generation <= 100000 &&
+             (data.bornAt is int || data.bornAt is float) && data.bornAt > 0 &&
+             (data.lastUpdated is int || data.lastUpdated is float) && data.lastUpdated >= data.bornAt &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'isAnonymous', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /pet/{petDocId} {
+        allow get: if isValidId(userId) && petDocId == 'current' && isOwner(userId);
+        allow list: if isValidId(userId) && isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+                         petDocId == 'current' &&
+                         isOwner(userId) &&
+                         isValidPetBabilho(incoming(), userId) &&
+                         incoming().isDead == false &&
+                         incoming().createdAt == request.time &&
+                         incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+                         petDocId == 'current' &&
+                         isOwner(userId) &&
+                         isValidPetBabilho(incoming(), userId) &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt == request.time &&
+                         (
+                           (
+                             existing().isDead == false &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'stage', 'hunger', 'cleanliness', 'fun', 'energy',
+                               'health', 'isSleeping', 'isDead', 'lastUpdated', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             existing().isDead == false &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'lastUpdated', 'updatedAt'])
+                           ) ||
+                           (
+                             existing().isDead == true &&
+                             incoming().isDead == false &&
+                             incoming().generation == existing().generation + 1 &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'name', 'stage', 'hunger', 'cleanliness', 'fun', 'energy',
+                               'health', 'isSleeping', 'isDead', 'generation', 'bornAt',
+                               'lastUpdated', 'updatedAt'
+                             ])
+                           )
+                         );
+        allow delete: if isValidId(userId) && petDocId == 'current' && isOwner(userId);
+      }
+    }
+  }
+}

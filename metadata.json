@@ -1,0 +1,6 @@
+{
+  "name": "BagreVivo",
+  "description": "Tamagotchi aquático de um bagre com estágios filhote, jovem e adulto, sincronizado em tempo real com Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
