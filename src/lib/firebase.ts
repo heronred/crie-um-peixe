@@ -1,5 +1,11 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import { getDatabase, type Database } from 'firebase/database';
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 import appletConfig from '../../firebase-applet-config.json';
@@ -24,11 +30,20 @@ export const hasProvisionedAppletConfig = Boolean(
     appletConfig.projectId !== 'remixed-project-id'
 );
 
+function readForceAppletFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      window.localStorage?.getItem(FORCE_APPLET_KEY) === '1' ||
+      window.sessionStorage?.getItem(FORCE_APPLET_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
 function resolveFirebaseConfig(): FirebaseRuntimeConfig | null {
-  const forceApplet =
-    typeof window !== 'undefined' &&
-    window.sessionStorage?.getItem(FORCE_APPLET_KEY) === '1' &&
-    hasProvisionedAppletConfig;
+  const forceApplet = readForceAppletFlag() && hasProvisionedAppletConfig;
 
   const envApiKey = import.meta.env.VITE_FIREBASE_API_KEY as string | undefined;
   const envProjectId = import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined;
@@ -85,7 +100,16 @@ export const activeFirebaseMeta = {
 
 export function switchToProvisionedAppletProject(): void {
   if (typeof window !== 'undefined') {
-    window.sessionStorage.setItem(FORCE_APPLET_KEY, '1');
+    try {
+      window.localStorage?.setItem(FORCE_APPLET_KEY, '1');
+    } catch {
+      // Ignore storage error
+    }
+    try {
+      window.sessionStorage?.setItem(FORCE_APPLET_KEY, '1');
+    } catch {
+      // Ignore storage error
+    }
     window.location.reload();
   }
 }
@@ -98,6 +122,9 @@ let rtdbInstance: Database | null = null;
 if (resolvedConfig) {
   app = initializeApp(resolvedConfig);
   authInstance = getAuth(app);
+  void setPersistence(authInstance, browserLocalPersistence).catch(() => {
+    // Fallback to Firebase default persistence in restricted contexts
+  });
   if (resolvedConfig.databaseURL) {
     rtdbInstance = getDatabase(app, resolvedConfig.databaseURL);
   }
@@ -110,6 +137,8 @@ export const auth = authInstance;
 export const db = dbInstance;
 export const rtdb = rtdbInstance;
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {

@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  getRedirectResult,
+  GoogleAuthProvider,
   linkWithPopup,
   onAuthStateChanged,
   signInAnonymously,
+  signInWithCredential,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
+  type AuthCredential,
   type User,
 } from 'firebase/auth';
 import {
@@ -16,6 +21,7 @@ import {
 } from 'firebase/firestore';
 import { onValue, ref, set, update } from 'firebase/database';
 import {
+  activeFirebaseMeta,
   auth,
   buildFirestoreErrorInfo,
   db,
@@ -81,6 +87,9 @@ export function usePetStorage() {
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [needsAnonymousHint, setNeedsAnonymousHint] = useState(false);
+  const [needsGoogleDomainHint, setNeedsGoogleDomainHint] = useState(false);
+  const [pendingGoogleCredential, setPendingGoogleCredential] =
+    useState<AuthCredential | null>(null);
 
   const [useRtdb, setUseRtdb] = useState(hasRealtimeDatabaseUrl && Boolean(rtdb));
   const [rtdbFallbackNotice, setRtdbFallbackNotice] = useState<string | null>(null);
@@ -227,16 +236,33 @@ export function usePetStorage() {
     [captureError, switchToFirestoreFallback]
   );
 
-  // Auth listener
+  // Auth listener + handle redirect result if popup fallback used redirect
   useEffect(() => {
     if (!auth) {
       setAuthReady(true);
       return;
     }
+
+    void getRedirectResult(auth).catch((err) => {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code && code !== 'auth/no-current-user') {
+        console.warn('Google redirect auth warning:', code, err);
+        if (code === 'auth/unauthorized-domain') {
+          setNeedsGoogleDomainHint(true);
+          setAuthError(
+            `Domínio "${window.location.hostname}" não autorizado no projeto "${activeFirebaseMeta.projectId}".`
+          );
+        } else {
+          setAuthError(`Falha ao concluir login Google (${code}).`);
+        }
+      }
+    });
+
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
       setPermissionBlocked(null);
+      setPendingGoogleCredential(null);
       initialOfflineCheckedRef.current = false;
       isPersistedRef.current = false;
       if (!nextUser) {
@@ -330,11 +356,17 @@ export function usePetStorage() {
       const elapsed = Math.max(0, now - current.lastUpdated);
       if (elapsed < 500) return;
 
-      const ticked = applyOnlineTick(current, elapsed);
+      // If browser suspended timers (> 45s gap), treat as offline progress so health never drops abruptly
+      const ticked =
+        elapsed > 45000
+          ? applyOfflineProgress(current, now).updatedPet
+          : applyOnlineTick(current, elapsed);
+
       setPet(ticked);
 
       if (
         ticked.isDead ||
+        elapsed > 45000 ||
         now - lastCloudSyncRef.current >= CLOUD_SYNC_INTERVAL_MS
       ) {
         void persistPetToCloud(ticked, 'state');
@@ -356,6 +388,15 @@ export function usePetStorage() {
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {
         flushState();
+      } else if (document.visibilityState === 'visible') {
+        const current = petRef.current;
+        if (!current || current.isDead || !isPersistedRef.current) return;
+        const now = Date.now();
+        if (now - current.lastUpdated > 15000) {
+          const { updatedPet } = applyOfflineProgress(current, now);
+          setPet(updatedPet);
+          void persistPetToCloud(updatedPet, 'state');
+        }
       }
     };
 
@@ -433,15 +474,49 @@ export function usePetStorage() {
     if (!auth) return;
     setAuthError(null);
     setNeedsAnonymousHint(false);
+    setNeedsGoogleDomainHint(false);
     setIsAuthenticating(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
-      if (code === 'auth/popup-closed-by-user') {
-        setAuthError('Login cancelado antes da conclusão.');
+      console.warn('Google signInWithPopup error:', code, err);
+
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          console.warn('Google signInWithRedirect error:', redirectErr);
+          setAuthError(
+            'O navegador bloqueou a janela do Google. Permita pop-ups para este site e tente novamente.'
+          );
+        }
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        setAuthError('Login com Google cancelado antes da conclusão.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setNeedsGoogleDomainHint(true);
+        setAuthError(
+          `Domínio "${window.location.hostname}" não autorizado no projeto "${activeFirebaseMeta.projectId}".`
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setNeedsGoogleDomainHint(true);
+        setAuthError(
+          `O provedor Google não está ativado no projeto "${activeFirebaseMeta.projectId}" (Authentication > Sign-in method).`
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('Falha de conexão ao tentar entrar com Google. Verifique sua internet.');
       } else {
-        setAuthError('Não foi possível entrar com Google. Tente novamente.');
+        setNeedsGoogleDomainHint(true);
+        setAuthError(
+          `Não foi possível entrar com Google (${code || 'erro inesperado'}).`
+        );
       }
     } finally {
       setIsAuthenticating(false);
@@ -452,6 +527,7 @@ export function usePetStorage() {
     if (!auth) return;
     setAuthError(null);
     setNeedsAnonymousHint(false);
+    setNeedsGoogleDomainHint(false);
     setIsAuthenticating(true);
     try {
       await signInAnonymously(auth);
@@ -466,7 +542,7 @@ export function usePetStorage() {
           'O login Anônimo precisa ser ativado no Firebase Console (Authentication > Sign-in method).'
         );
       } else {
-        setAuthError('Não foi possível entrar no modo anônimo.');
+        setAuthError(`Não foi possível entrar no modo anônimo (${code || 'erro'}).`);
       }
     } finally {
       setIsAuthenticating(false);
@@ -476,17 +552,63 @@ export function usePetStorage() {
   const linkGoogleAccount = useCallback(async () => {
     if (!auth?.currentUser || !auth.currentUser.isAnonymous) return;
     setAuthError(null);
+    setNeedsGoogleDomainHint(false);
+    setPendingGoogleCredential(null);
     try {
       await linkWithPopup(auth.currentUser, googleProvider);
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
+      console.warn('Google linkWithPopup error:', code, err);
       if (code === 'auth/credential-already-in-use') {
+        const cred = GoogleAuthProvider.credentialFromError(
+          err as Parameters<typeof GoogleAuthProvider.credentialFromError>[0]
+        );
+        if (cred) {
+          setPendingGoogleCredential(cred);
+        }
         setAuthError('Essa conta Google já possui um aquário salvo.');
-      } else if (code !== 'auth/popup-closed-by-user') {
-        setAuthError('Não foi possível vincular a conta Google.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setNeedsGoogleDomainHint(true);
+        setAuthError(
+          `Domínio "${window.location.hostname}" não autorizado no projeto "${activeFirebaseMeta.projectId}".`
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setNeedsGoogleDomainHint(true);
+        setAuthError(
+          `O provedor Google não está ativado no projeto "${activeFirebaseMeta.projectId}".`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError('Pop-up bloqueado pelo navegador. Permita pop-ups para vincular o Gmail.');
+      } else if (
+        code !== 'auth/popup-closed-by-user' &&
+        code !== 'auth/cancelled-popup-request'
+      ) {
+        setAuthError(`Não foi possível vincular a conta Google (${code || 'erro'}).`);
       }
     }
   }, []);
+
+  const switchToExistingGoogleAccount = useCallback(async () => {
+    if (!auth) return;
+    setAuthError(null);
+    setIsAuthenticating(true);
+    try {
+      if (pendingGoogleCredential) {
+        await signInWithCredential(auth, pendingGoogleCredential);
+        setPendingGoogleCredential(null);
+      } else {
+        await signInWithPopup(auth, googleProvider);
+      }
+    } catch (err) {
+      console.warn('Switch to existing Google error:', err);
+      setPendingGoogleCredential(null);
+      await signInWithPopup(auth, googleProvider).catch(() => {
+        setAuthError('Não foi possível acessar a conta Google existente.');
+      });
+    } finally {
+      setIsAuthenticating(false);
+    }
+  }, [pendingGoogleCredential]);
 
   const logout = useCallback(async () => {
     if (!auth) return;
@@ -505,7 +627,13 @@ export function usePetStorage() {
     authReady,
     isAuthenticating,
     authError,
+    dismissAuthError: () => {
+      setAuthError(null);
+      setPendingGoogleCredential(null);
+    },
     needsAnonymousHint,
+    needsGoogleDomainHint,
+    hasPendingGoogleSwitch: Boolean(pendingGoogleCredential),
     rtdbFallbackNotice,
     dismissRtdbNotice: () => setRtdbFallbackNotice(null),
     permissionBlocked,
@@ -522,6 +650,7 @@ export function usePetStorage() {
     loginWithGoogle,
     loginAnonymously,
     linkGoogleAccount,
+    switchToExistingGoogleAccount,
     logout,
   };
 }

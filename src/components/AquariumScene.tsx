@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CatfishVector } from './CatfishVector';
+import { LittleFrogVector } from './LittleFrogVector';
 import type { PetState, TimeOfDayInfo } from '../types/pet';
+
+import type { FoodKind } from './FoodMenuModal';
 
 export interface FoodGrain {
   id: number;
+  kind: FoodKind;
   x: number;
   y: number;
   vy: number;
@@ -73,6 +77,29 @@ export const AquariumScene: React.FC<AquariumSceneProps> = ({
     facingLeft: false,
     tilt: 0,
   });
+
+  const frogRef = useRef({
+    x: 15,
+    y: 21,
+    vx: 0,
+    vy: 0,
+    targetX: 15,
+    targetY: 21,
+    facingLeft: false,
+    tilt: 0,
+    isSwimming: false,
+    phase: 'top' as 'top' | 'diving' | 'bottom' | 'rising',
+    nextPhaseAt: 4200,
+  });
+
+  const [frogPos, setFrogPos] = useState({
+    x: 15,
+    y: 21,
+    facingLeft: false,
+    tilt: 0,
+    isSwimming: false,
+  });
+
   const [isEating, setIsEating] = useState(false);
   const [isExcited, setIsExcited] = useState(false);
   const [ripples, setRipples] = useState<RippleWave[]>([]);
@@ -191,14 +218,18 @@ export const AquariumScene: React.FC<AquariumSceneProps> = ({
         if (bestDist < 9) {
           consumeRef.current(nearest.id);
           setIsEating(true);
+          if (nearest.kind === 'tilapia') {
+            setIsExcited(true);
+            window.setTimeout(() => setIsExcited(false), 1100);
+          }
           setFloatingBadges((prev) => [
             ...prev.slice(-5),
             {
               id: Date.now() + Math.random(),
               x: nearest.x,
               y: Math.max(16, nearest.y - 6),
-              text: 'nhac!',
-              color: '#FDE68A',
+              text: nearest.kind === 'tilapia' ? 'nhac! ♥' : 'nhac!',
+              color: nearest.kind === 'tilapia' ? '#FDA4AF' : '#FDE68A',
             },
           ]);
           window.setTimeout(() => setIsEating(false), 380);
@@ -254,6 +285,66 @@ export const AquariumScene: React.FC<AquariumSceneProps> = ({
         y: f.y + bob,
         facingLeft: f.facingLeft,
         tilt: f.tilt,
+      });
+
+      // Resident Little Frog scenery cycle (periodically dives & swims to the bottom)
+      const fr = frogRef.current;
+      if (currentPet.isSleeping || currentPet.isDead) {
+        fr.targetX = 24;
+        fr.targetY = 83;
+      } else if (fr.phase === 'top' && now >= fr.nextPhaseAt) {
+        fr.phase = 'diving';
+        fr.targetX = 20 + Math.random() * 62;
+        fr.targetY = 81 + Math.random() * 5;
+      } else if (fr.phase === 'diving' && Math.hypot(fr.targetX - fr.x, fr.targetY - fr.y) < 3.5) {
+        fr.phase = 'bottom';
+        fr.nextPhaseAt = now + 6000 + Math.random() * 3500;
+      } else if (fr.phase === 'bottom' && now >= fr.nextPhaseAt) {
+        fr.phase = 'rising';
+        fr.targetX = Math.random() < 0.5 ? 12 + Math.random() * 18 : 70 + Math.random() * 18;
+        fr.targetY = 20 + Math.random() * 3;
+      } else if (fr.phase === 'rising' && Math.hypot(fr.targetX - fr.x, fr.targetY - fr.y) < 3.5) {
+        fr.phase = 'top';
+        fr.nextPhaseAt = now + 6500 + Math.random() * 4000;
+      }
+
+      const fdx = fr.targetX - fr.x;
+      const fdy = fr.targetY - fr.y;
+      const fdist = Math.hypot(fdx, fdy);
+      const frogMaxSpeed = currentPet.isSleeping ? 7 : 13.5;
+
+      if (fdist > 1.2) {
+        const dvx = (fdx / fdist) * Math.min(frogMaxSpeed, fdist * 1.8);
+        const dvy = (fdy / fdist) * Math.min(frogMaxSpeed, fdist * 1.8);
+        fr.vx += (dvx - fr.vx) * Math.min(1, dt * 3.4);
+        fr.vy += (dvy - fr.vy) * Math.min(1, dt * 3.4);
+      } else {
+        fr.vx *= 0.86;
+        fr.vy *= 0.86;
+      }
+
+      fr.x = Math.max(8, Math.min(92, fr.x + fr.vx * dt));
+      fr.y = Math.max(19, Math.min(87, fr.y + fr.vy * dt));
+
+      const frogSpeed = Math.hypot(fr.vx, fr.vy);
+      fr.isSwimming = frogSpeed > 2.2;
+      if (Math.abs(fr.vx) > 0.8) {
+        fr.facingLeft = fr.vx < 0;
+      }
+      if (fr.isSwimming) {
+        const frogAngle = Math.atan2(fr.vy, Math.abs(fr.vx)) * (180 / Math.PI);
+        fr.tilt = Math.max(-32, Math.min(32, frogAngle * 0.55));
+      } else {
+        fr.tilt *= 0.88;
+      }
+
+      const frogBob = fr.phase === 'top' && !fr.isSwimming ? Math.sin(now * 0.0028) * 0.7 : 0;
+      setFrogPos({
+        x: fr.x,
+        y: fr.y + frogBob,
+        facingLeft: fr.facingLeft,
+        tilt: fr.tilt,
+        isSwimming: fr.isSwimming,
       });
 
       rafId = requestAnimationFrame(tick);
@@ -548,14 +639,42 @@ export const AquariumScene: React.FC<AquariumSceneProps> = ({
         />
       ))}
 
-      {/* Food Grains */}
-      {foodGrains.map((g) => (
-        <div
-          key={g.id}
-          style={{ left: `${g.x}%`, top: `${g.y}%` }}
-          className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[#C76528] border border-[#F5C58E] shadow-sm pointer-events-none z-10"
-        />
-      ))}
+      {/* Food Grains (Ração pellets or Filézinho de Tilápia) */}
+      {foodGrains.map((g) =>
+        g.kind === 'tilapia' ? (
+          <div
+            key={g.id}
+            style={{ left: `${g.x}%`, top: `${g.y}%` }}
+            className="absolute -translate-x-1/2 -translate-y-1/2 w-8 h-5 pointer-events-none z-10 drop-shadow"
+          >
+            <svg viewBox="0 0 72 52" className="w-full h-full" fill="none">
+              <path
+                d="M 10 32 C 12 20, 26 12, 44 14 C 55 15, 62 21, 61 28 C 60 36, 48 40, 32 40 C 19 40, 9 37, 10 32 Z"
+                fill="#F6B8A4"
+                stroke="#1E180F"
+                strokeWidth="2.8"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 15 31 C 20 22, 33 17, 48 19 C 54 20, 56 24, 54 29 C 50 34, 36 36, 22 35 Z"
+                fill="#FDE2D8"
+                opacity="0.7"
+              />
+              <g stroke="#E07D67" strokeWidth="1.6" strokeLinecap="round" opacity="0.85">
+                <path d="M 22 22 C 25 27, 25 32, 23 36" />
+                <path d="M 31 18 C 35 24, 35 31, 32 36" />
+                <path d="M 41 18 C 44 23, 44 30, 41 35" />
+              </g>
+            </svg>
+          </div>
+        ) : (
+          <div
+            key={g.id}
+            style={{ left: `${g.x}%`, top: `${g.y}%` }}
+            className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[#C76528] border border-[#F5C58E] shadow-sm pointer-events-none z-10"
+          />
+        )
+      )}
 
       {/* Circular Glass Tap Ripples */}
       {ripples.map((r) => (
@@ -565,6 +684,19 @@ export const AquariumScene: React.FC<AquariumSceneProps> = ({
           className="absolute w-10 h-10 rounded-full border-2 border-white/65 pointer-events-none animate-ripple z-10"
         />
       ))}
+
+      {/* Small Resident Frog in Scenery (periodically swims to the bottom) */}
+      <div
+        style={{ left: `${frogPos.x}%`, top: `${frogPos.y}%` }}
+        className="absolute -translate-x-1/2 -translate-y-1/2 z-[5] pointer-events-none"
+      >
+        <LittleFrogVector
+          facingLeft={frogPos.facingLeft}
+          tiltDeg={frogPos.tilt}
+          isSwimming={frogPos.isSwimming}
+          isSleeping={pet.isSleeping}
+        />
+      </div>
 
       {/* Swimming Vector Catfish */}
       <div

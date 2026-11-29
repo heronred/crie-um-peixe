@@ -11,6 +11,7 @@ import {
 import { ActionBar } from './components/ActionBar';
 import { AquariumScene, type FoodGrain } from './components/AquariumScene';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FoodMenuModal, type FoodKind } from './components/FoodMenuModal';
 import {
   AdoptionScreen,
   AuthScreen,
@@ -40,7 +41,10 @@ function PetBabilhoApp() {
     authReady,
     isAuthenticating,
     authError,
+    dismissAuthError,
     needsAnonymousHint,
+    needsGoogleDomainHint,
+    hasPendingGoogleSwitch,
     rtdbFallbackNotice,
     dismissRtdbNotice,
     permissionBlocked,
@@ -57,11 +61,13 @@ function PetBabilhoApp() {
     loginWithGoogle,
     loginAnonymously,
     linkGoogleAccount,
+    switchToExistingGoogleAccount,
     logout,
   } = usePetStorage();
 
   const [muted, setMuted] = useState(false);
   const [foodGrains, setFoodGrains] = useState<FoodGrain[]>([]);
+  const [showFoodMenu, setShowFoodMenu] = useState(false);
   const [cleanBurstKey, setCleanBurstKey] = useState(0);
   const [medicineBurstKey, setMedicineBurstKey] = useState(0);
   const [heartBurstKey, setHeartBurstKey] = useState(0);
@@ -104,21 +110,48 @@ function PetBabilhoApp() {
     soundEngine.setMuted(next);
   };
 
-  const handleFeed = useCallback(() => {
+  const handleOpenFoodMenu = useCallback(() => {
     if (!pet || pet.isSleeping || pet.isDead) return;
-    soundEngine.playBubble();
-    const spawned: FoodGrain[] = Array.from({ length: 3 }, (_, i) => ({
-      id: Date.now() + i + Math.random(),
-      x: 24 + Math.random() * 52,
-      y: 22 + i * 2,
-      vy: 0.72 + Math.random() * 0.35,
-    }));
-    setFoodGrains((prev) => [...prev.slice(-6), ...spawned]);
-    applyCareMutation((cur) => ({
-      hunger: cur.hunger + 22,
-      cleanliness: cur.cleanliness - 4,
-    }));
-  }, [pet, applyCareMutation]);
+    setShowFoodMenu(true);
+  }, [pet]);
+
+  const handleSelectFood = useCallback(
+    (kind: FoodKind) => {
+      if (!pet || pet.isSleeping || pet.isDead) return;
+      setShowFoodMenu(false);
+      soundEngine.playBubble();
+
+      if (kind === 'tilapia') {
+        const slice: FoodGrain = {
+          id: Date.now() + Math.random(),
+          kind: 'tilapia',
+          x: 34 + Math.random() * 32,
+          y: 20,
+          vy: 0.56,
+        };
+        setFoodGrains((prev) => [...prev.slice(-5), slice]);
+        applyCareMutation((cur) => ({
+          hunger: cur.hunger + 38,
+          fun: cur.fun + 8,
+          cleanliness: cur.cleanliness - 6,
+        }));
+      } else {
+        const spawned: FoodGrain[] = Array.from({ length: 3 }, (_, i) => ({
+          id: Date.now() + i + Math.random(),
+          kind: 'racao',
+          x: 24 + Math.random() * 52,
+          y: 22 + i * 2,
+          vy: 0.72 + Math.random() * 0.35,
+        }));
+        setFoodGrains((prev) => [...prev.slice(-6), ...spawned]);
+        applyCareMutation((cur) => ({
+          hunger: cur.hunger + 18,
+          cleanliness: cur.cleanliness - 3,
+        }));
+      }
+    },
+    [pet, applyCareMutation]
+  );
 
   const handleConsumeGrain = useCallback((id: number) => {
     soundEngine.playEat();
@@ -196,6 +229,11 @@ function PetBabilhoApp() {
         onAnonymousLogin={loginAnonymously}
         authError={authError}
         needsAnonymousHint={needsAnonymousHint}
+        needsGoogleDomainHint={needsGoogleDomainHint}
+        isUsingEnvOverride={activeFirebaseMeta.isUsingEnvOverride}
+        hasProvisionedAppletConfig={activeFirebaseMeta.hasProvisionedAppletConfig}
+        provisionedProjectId={activeFirebaseMeta.provisionedProjectId}
+        onUseProvisionedProject={switchToProvisionedAppletProject}
         isAuthenticating={isAuthenticating}
       />
     );
@@ -282,6 +320,7 @@ function PetBabilhoApp() {
 
             <p className="text-[11px] text-[#8BA6B5] font-medium truncate">
               {stageLabel} · Dia {ageDays} · Ger. #{pet.generation}
+              {!user.isAnonymous && user.email ? ` · ${user.email}` : ''}
             </p>
           </div>
 
@@ -358,8 +397,55 @@ function PetBabilhoApp() {
       )}
 
       {authError && (
-        <div className="bg-[#2A1810] border border-[#E06D3B]/40 text-[#FED7AA] rounded-2xl px-3.5 py-2 text-xs shrink-0">
-          {authError}
+        <div className="bg-[#2A1810] border border-[#E06D3B]/40 text-[#FED7AA] rounded-2xl px-3.5 py-2 text-xs flex items-start justify-between gap-2 shrink-0">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <p className="leading-snug font-semibold">{authError}</p>
+            {needsGoogleDomainHint && (
+              <div className="space-y-1.5 text-[11px] leading-snug">
+                <p>
+                  Autorize em <strong>Authentication &gt; Settings &gt; Authorized domains</strong> ou use o projeto sincronizado:
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(window.location.hostname);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white/12 text-white text-[11px] font-semibold hover:bg-white/20 cursor-pointer"
+                  >
+                    Copiar domínio
+                  </button>
+                  {activeFirebaseMeta.isUsingEnvOverride &&
+                    activeFirebaseMeta.hasProvisionedAppletConfig && (
+                      <button
+                        type="button"
+                        onClick={switchToProvisionedAppletProject}
+                        className="px-2.5 py-1 rounded-lg bg-[#E06D3B] text-white text-[11px] font-semibold hover:bg-[#C95A2B] cursor-pointer"
+                      >
+                        Usar projeto {activeFirebaseMeta.provisionedProjectId}
+                      </button>
+                    )}
+                </div>
+              </div>
+            )}
+            {hasPendingGoogleSwitch && (
+              <button
+                type="button"
+                onClick={switchToExistingGoogleAccount}
+                className="px-2.5 py-1 rounded-lg bg-[#E06D3B] text-white text-[11px] font-semibold hover:bg-[#C95A2B] cursor-pointer"
+              >
+                Entrar com essa conta Google salva
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso"
+            onClick={dismissAuthError}
+            className="min-h-[28px] min-w-[28px] rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -382,12 +468,20 @@ function PetBabilhoApp() {
       {/* Bottom 5-Action Thumb Bar */}
       <ActionBar
         pet={pet}
-        onFeed={handleFeed}
+        onFeed={handleOpenFoodMenu}
         onClean={handleClean}
         onPet={handlePet}
         onToggleSleep={handleToggleSleep}
         onMedicine={handleMedicine}
       />
+
+      {showFoodMenu && (
+        <FoodMenuModal
+          petName={pet.name}
+          onSelectFood={handleSelectFood}
+          onClose={() => setShowFoodMenu(false)}
+        />
+      )}
     </div>
   );
 }

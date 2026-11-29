@@ -38,6 +38,11 @@ interface AuthScreenProps {
   onAnonymousLogin: () => Promise<void>;
   authError: string | null;
   needsAnonymousHint: boolean;
+  needsGoogleDomainHint: boolean;
+  isUsingEnvOverride: boolean;
+  hasProvisionedAppletConfig: boolean;
+  provisionedProjectId: string;
+  onUseProvisionedProject: () => void;
   isAuthenticating: boolean;
 }
 
@@ -46,12 +51,29 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onAnonymousLogin,
   authError,
   needsAnonymousHint,
+  needsGoogleDomainHint,
+  isUsingEnvOverride,
+  hasProvisionedAppletConfig,
+  provisionedProjectId,
+  onUseProvisionedProject,
   isAuthenticating,
 }) => {
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const handleCopyDomain = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.hostname);
+      setCopiedDomain(true);
+      window.setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Clipboard blocked
+    }
+  };
+
   return (
     <div className="h-[100dvh] w-full max-w-md mx-auto flex flex-col justify-between p-4 overflow-y-auto">
-      <div className="relative rounded-3xl bg-gradient-to-b from-[#1A84A1] via-[#0E5970] to-[#083444] p-5 text-white overflow-hidden border border-cyan-300/20 shadow-[0_0_28px_rgba(24,148,176,0.22)] shrink-0">
-        <div className="flex items-center justify-between text-xs text-[#BCE8F0]">
+      <div className="relative rounded-3xl bg-gradient-to-b from-[#246F59] via-[#175040] to-[#0E3127] p-5 text-white overflow-hidden border border-emerald-300/20 shadow-[0_0_28px_rgba(28,125,94,0.22)] shrink-0">
+        <div className="flex items-center justify-between text-xs text-[#BCEAD6]">
           <span className="font-display text-base font-bold text-white">PetBabilho</span>
           <span>Filhote · Jovem · Adulto</span>
         </div>
@@ -71,7 +93,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
 
         <h1 className="font-display text-2xl font-bold leading-tight text-balance">
-          Adote seu bagre e cuide do aquário
+          Adote seu bagre e cuide do rio
         </h1>
         <p className="text-xs text-white/85 mt-1.5 leading-relaxed">
           Ciclo dia e noite automático, interações em 60fps e progresso salvo na nuvem.
@@ -122,12 +144,41 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
 
         {authError && (
-          <div className="mt-4 rounded-2xl bg-[#2A1810] border border-[#E06D3B]/40 p-3.5 text-xs text-[#FED7AA]">
-            <p className="font-semibold">{authError}</p>
+          <div className="mt-4 rounded-2xl bg-[#2A1810] border border-[#E06D3B]/40 p-3.5 text-xs text-[#FED7AA] space-y-2">
+            <p className="font-semibold leading-snug">{authError}</p>
             {needsAnonymousHint && (
-              <p className="mt-1.5 text-[11px] leading-relaxed">
+              <p className="text-[11px] leading-relaxed">
                 No Firebase Console, acesse <strong>Authentication &gt; Sign-in method</strong> e ative o provedor <strong>Anônimo</strong>.
               </p>
+            )}
+            {needsGoogleDomainHint && (
+              <div className="space-y-1.5 text-[11px] leading-relaxed">
+                <p>
+                  No Firebase Console: <strong>Authentication &gt; Settings &gt; Authorized domains &gt; Add domain</strong> e cole o domínio abaixo:
+                </p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 truncate bg-black/35 px-2 py-1 rounded-lg font-mono-num text-[10px] text-white">
+                    {typeof window !== 'undefined' ? window.location.hostname : ''}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyDomain}
+                    className="px-2.5 py-1 rounded-lg bg-white/12 text-white font-semibold text-[11px] hover:bg-white/20 shrink-0 cursor-pointer"
+                  >
+                    {copiedDomain ? 'Copiado!' : 'Copiar'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {isUsingEnvOverride && hasProvisionedAppletConfig && (
+              <button
+                type="button"
+                onClick={onUseProvisionedProject}
+                style={{ touchAction: 'manipulation' }}
+                className="w-full min-h-[42px] px-3 rounded-xl bg-[#E06D3B] text-white font-semibold text-xs hover:bg-[#C95A2B] cursor-pointer"
+              >
+                Usar projeto já sincronizado ({provisionedProjectId})
+              </button>
             )}
           </div>
         )}
@@ -167,7 +218,7 @@ export const AdoptionScreen: React.FC<AdoptionScreenProps> = ({ onAdopt }) => {
           Dê um nome ao seu novo companheiro de aquário.
         </p>
 
-        <div className="my-5 py-4 rounded-2xl bg-gradient-to-b from-[#1B8CA8] to-[#0C4355] border border-cyan-300/20 flex justify-center">
+        <div className="my-5 py-4 rounded-2xl bg-gradient-to-b from-[#246F59] to-[#0E3127] border border-emerald-300/20 flex justify-center">
           <CatfishVector
             stage="filhote"
             isSleeping={false}

@@ -159,9 +159,10 @@ export function applyOfflineProgress(
 /**
  * ONLINE RULE:
  * - All 5 bars update continuously while the app is open.
- * - Sleeping regenerates energy & slows hunger/fun loss.
- * - When hunger, cleanliness, or fun hits 0%, health begins dropping.
- * - Health <= 0% marks the catfish as dead (Memorial screen).
+ * - Sleeping regenerates energy, slows/floors hunger/cleanliness/fun,
+ *   protects health, and NEVER causes death while sleeping.
+ * - When awake and hunger, cleanliness, or fun hits 0%, health begins dropping.
+ * - Health <= 0% while awake marks the catfish as dead (Memorial screen).
  */
 export function applyOnlineTick(pet: PetState, elapsedMs: number): PetState {
   if (pet.isDead || elapsedMs <= 0) return pet;
@@ -173,6 +174,9 @@ export function applyOnlineTick(pet: PetState, elapsedMs: number): PetState {
   const hungerRate = pet.isSleeping
     ? ONLINE_RATE_PER_MINUTE.hungerSleeping
     : ONLINE_RATE_PER_MINUTE.hungerAwake;
+  const cleanlinessRate = pet.isSleeping
+    ? ONLINE_RATE_PER_MINUTE.cleanlinessSleeping
+    : ONLINE_RATE_PER_MINUTE.cleanliness;
   const funRate = pet.isSleeping
     ? ONLINE_RATE_PER_MINUTE.funSleeping
     : ONLINE_RATE_PER_MINUTE.funAwake;
@@ -180,22 +184,36 @@ export function applyOnlineTick(pet: PetState, elapsedMs: number): PetState {
     ? ONLINE_RATE_PER_MINUTE.energySleeping
     : ONLINE_RATE_PER_MINUTE.energyAwake;
 
-  const nextHunger = clampStat(pet.hunger + mins * hungerRate);
-  const nextCleanliness = clampStat(
-    pet.cleanliness + mins * ONLINE_RATE_PER_MINUTE.cleanliness
+  const applySleepFloor = (prev: number, rawNext: number): number => {
+    if (!pet.isSleeping) return clampStat(rawNext);
+    const floor = Math.min(prev, 15);
+    return clampStat(Math.max(floor, rawNext));
+  };
+
+  const nextHunger = applySleepFloor(pet.hunger, pet.hunger + mins * hungerRate);
+  const nextCleanliness = applySleepFloor(
+    pet.cleanliness,
+    pet.cleanliness + mins * cleanlinessRate
   );
-  const nextFun = clampStat(pet.fun + mins * funRate);
+  const nextFun = applySleepFloor(pet.fun, pet.fun + mins * funRate);
   const nextEnergy = clampStat(pet.energy + mins * energyRate);
 
   let healthDelta = 0;
-  if (nextHunger <= 0 || nextCleanliness <= 0 || nextFun <= 0) {
+  if (pet.isSleeping) {
+    // Sleeping never drains health and gently rests up to full health
+    if (pet.health < 100) {
+      healthDelta = mins * ONLINE_RATE_PER_MINUTE.healthSleepingRecovery;
+    }
+  } else if (nextHunger <= 0 || nextCleanliness <= 0 || nextFun <= 0) {
     healthDelta = mins * ONLINE_RATE_PER_MINUTE.healthWhenNeglected;
   } else if (nextHunger >= 65 && nextCleanliness >= 65 && nextFun >= 65 && pet.health < 100) {
     healthDelta = mins * ONLINE_RATE_PER_MINUTE.healthNaturalRecovery;
   }
 
-  const nextHealth = clampStat(pet.health + healthDelta);
-  const isDead = nextHealth <= 0;
+  const nextHealth = pet.isSleeping
+    ? Math.max(pet.health, clampStat(pet.health + healthDelta))
+    : clampStat(pet.health + healthDelta);
+  const isDead = !pet.isSleeping && nextHealth <= 0;
 
   return {
     ...pet,

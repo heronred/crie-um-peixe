@@ -25,14 +25,16 @@ export const OFFLINE_DECAY_PER_HOUR = {
 // Taxas de atualização ONLINE por minuto real
 export const ONLINE_RATE_PER_MINUTE = {
   hungerAwake: -1.4,
-  hungerSleeping: -0.45,
+  hungerSleeping: -0.25,
   cleanliness: -0.9,
+  cleanlinessSleeping: -0.1,
   funAwake: -1.2,
-  funSleeping: -0.35,
+  funSleeping: -0.15,
   energyAwake: -0.85,
   energySleeping: +4.2,
-  healthWhenNeglected: -3.2, // quando Fome, Limpeza ou Diversão estão em 0%
+  healthWhenNeglected: -1.4, // quando Fome, Limpeza ou Diversão estão em 0% (apenas acordado)
   healthNaturalRecovery: +0.35, // leve recuperação quando todas barras >= 65%
+  healthSleepingRecovery: +0.25, // descanso noturno protege e recupera saúde lentamente
 } as const;
 
 // Intervalos de sincronização em segundo plano

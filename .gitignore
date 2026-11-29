@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+vite.config_.ts
+package_.json
